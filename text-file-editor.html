@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>lain // text_editor</title>
+		<style>
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			:root {
+				--bg: #030508;
+				--panel: rgba(4, 10, 18, 0.92);
+				--border: rgba(0, 255, 140, 0.18);
+				--border-hot: rgba(0, 255, 140, 0.55);
+				--green: #00ff8c;
+				--green-dim: #00c86a;
+				--green-ghost: rgba(0, 255, 140, 0.08);
+				--text-primary: #c8ffe8;
+				--text-muted: rgba(160, 220, 190, 0.5);
+				--text-dim: rgba(100, 180, 140, 0.35);
+				--scanline: rgba(0, 0, 0, 0.18);
+				--glow-green: 0 0 8px rgba(0, 255, 140, 0.5), 0 0 20px rgba(0, 255, 140, 0.2);
+				--font-mono: "Courier New", "Lucida Console", monospace;
+				--radius: 2px;
+			}
+			html {
+				width: 100%;
+				height: 100%;
+			}
+			#noise-canvas {
+				position: fixed;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+				z-index: 0;
+				opacity: 0.045;
+				mix-blend-mode: screen;
+			}
+			.crt-overlay {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 1000;
+				background: repeating-linear-gradient(
+					0deg,
+					transparent,
+					transparent 2px,
+					var(--scanline) 2px,
+					var(--scanline) 4px
+				);
+				animation: scanroll 12s linear infinite;
+			}
+			@keyframes scanroll {
+				0% {
+					background-position: 0 0;
+				}
+				100% {
+					background-position: 0 100vh;
+				}
+			}
+			.crt-overlay::after {
+				content: "";
+				position: fixed;
+				inset: 0;
+				background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.72) 100%);
+				pointer-events: none;
+			}
+			body {
+				position: relative;
+				z-index: 10;
+				width: 100%;
+				height: 100%;
+				margin: 0;
+				overflow: hidden;
+				padding: 2px;
+				font-family: var(--font-mono);
+				color: var(--text-primary);
+				-webkit-font-smoothing: none;
+			}
+			body::before,
+			body::after {
+				content: "";
+				position: absolute;
+				width: 12px;
+				height: 12px;
+				border-color: var(--green);
+				border-style: solid;
+				z-index: 2;
+				opacity: 0.7;
+			}
+			body::before {
+				top: 0;
+				left: 0;
+				border-width: 1px 0 0 1px;
+			}
+			body::after {
+				bottom: 0;
+				right: 0;
+				border-width: 0 1px 1px 0;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 14px 16px;
+				position: relative;
+				overflow: hidden;
+				transition: border-color 0.3s;
+			}
+			.panel:hover {
+				border-color: var(--border-hot);
+			}
+			.panel::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(135deg, var(--green-ghost) 0%, transparent 60%);
+				pointer-events: none;
+				border-radius: inherit;
+			}
+			.header-bar {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 7px 12px 6px;
+				background: rgba(0, 255, 140, 0.04);
+				border-bottom: 1px solid var(--border);
+			}
+			.header-id {
+				font-size: 9px;
+				letter-spacing: 0.18em;
+				text-transform: uppercase;
+				color: var(--green-dim);
+				opacity: 0.8;
+			}
+			.header-status {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				font-size: 8px;
+				letter-spacing: 0.12em;
+				color: var(--text-muted);
+			}
+			.pulse-dot {
+				width: 5px;
+				height: 5px;
+				border-radius: 50%;
+				background: var(--green);
+				box-shadow: var(--glow-green);
+				animation: pulse 2.4s ease-in-out infinite;
+			}
+			@keyframes pulse {
+				0%,
+				100% {
+					opacity: 1;
+					transform: scale(1);
+				}
+				50% {
+					opacity: 0.3;
+					transform: scale(0.7);
+				}
+			}
+			.section-label {
+				font-size: 8px;
+				letter-spacing: 0.22em;
+				text-transform: uppercase;
+				color: var(--text-dim);
+				margin-bottom: 8px;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+			.section-label::after {
+				content: "";
+				flex: 1;
+				height: 1px;
+				background: var(--border);
+			}
+			.glitch-strip {
+				height: 2px;
+				width: 100%;
+				overflow: hidden;
+				position: relative;
+			}
+			.glitch-strip::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(90deg, transparent 0%, var(--green) 30%, var(--green-dim) 50%, transparent 100%);
+				opacity: 0.35;
+				animation: strip-slide 5s ease-in-out infinite;
+				transform: translateX(-100%);
+			}
+			@keyframes strip-slide {
+				0% {
+					transform: translateX(-100%);
+				}
+				60% {
+					transform: translateX(100%);
+				}
+				100% {
+					transform: translateX(100%);
+				}
+			}
+			.path-row {
+				display: grid;
+				grid-template-columns: 1fr auto auto;
+				gap: 6px;
+				margin-bottom: 8px;
+			}
+			input {
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--text-primary);
+				font-family: var(--font-mono);
+				font-size: 10px;
+				padding: 7px 8px;
+				border-radius: var(--radius);
+				outline: none;
+				min-width: 0;
+			}
+			input:focus {
+				border-color: var(--border-hot);
+			}
+			input::placeholder {
+				color: var(--text-dim);
+			}
+			textarea {
+				width: 100%;
+				min-height: 160px;
+				resize: vertical;
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--text-primary);
+				font-family: var(--font-mono);
+				font-size: 10px;
+				padding: 8px;
+				border-radius: var(--radius);
+				outline: none;
+				margin-bottom: 8px;
+			}
+			textarea:focus {
+				border-color: var(--border-hot);
+			}
+			textarea::placeholder {
+				color: var(--text-dim);
+			}
+			.actions {
+				display: grid;
+				grid-template-columns: repeat(3, 1fr);
+				gap: 5px;
+				margin-bottom: 6px;
+			}
+			.btn {
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--green-dim);
+				font-family: var(--font-mono);
+				font-size: 8px;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				padding: 7px 6px;
+				border-radius: var(--radius);
+				cursor: pointer;
+				transition:
+					background 0.2s,
+					border-color 0.2s;
+			}
+			.btn:hover {
+				border-color: var(--border-hot);
+				background: rgba(0, 255, 140, 0.06);
+			}
+			.btn-primary {
+				background: rgba(0, 255, 140, 0.12);
+				border-color: var(--green-dim);
+				color: var(--green);
+			}
+			.btn-primary:hover {
+				background: rgba(0, 255, 140, 0.2);
+			}
+			.status-line {
+				font-size: 9px;
+				color: var(--text-muted);
+				letter-spacing: 0.1em;
+				min-height: 1.1em;
+			}
+			.boot-log {
+				font-size: 8px;
+				color: var(--text-dim);
+				letter-spacing: 0.1em;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+			.log-line {
+				display: flex;
+				gap: 8px;
+				align-items: baseline;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+			.log-prefix {
+				color: var(--green-dim);
+				opacity: 0.5;
+				flex-shrink: 0;
+			}
+			.log-status-ok {
+				color: var(--green-dim);
+				opacity: 0.6;
+			}
+			.footer-panel {
+				padding: 10px 16px;
+			}
+/* dynamic-window-height-fix */
+html,
+body {
+width: 100% !important;
+height: 100vh !important;
+min-height: 100vh !important;
+}
+@supports (height: 100dvh) {
+html,
+body {
+height: 100dvh !important;
+min-height: 100dvh !important;
+}
+}
+/* dynamic-panel-stretch-fix */
+body {
+display: flex;
+flex-direction: column;
+}
+.header-bar,
+.glitch-strip,
+.panel.footer-panel {
+flex: 0 0 auto;
+}
+.panel:not(.header-bar):not(.footer-panel) {
+flex: 1 1 auto;
+min-height: 0;
+overflow: auto;
+}
+.panel.footer-panel {
+margin-top: 0 !important;
+}
+		</style>
+	</head>
+	<body role="region" aria-label="Lain Text File Editor">
+		<canvas id="noise-canvas" aria-hidden="true"></canvas>
+		<div class="crt-overlay" aria-hidden="true"></div>
+			<div
+				class="header-bar panel"
+				style="border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0"
+			>
+				<span class="header-id">wired // node_13 // texteditor</span>
+				<div class="header-status">
+					<div class="pulse-dot" aria-hidden="true"></div>
+					<span>EDITING</span>
+				</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel" style="border-top: none; border-radius: 0; padding: 14px 16px">
+				<div class="section-label">fs // text_file_editor</div>
+				<div class="path-row">
+					<input id="path" placeholder="file path (e.g. %TEMP%\note.txt)" />
+					<button class="btn" onclick="loadFile()">load</button>
+					<button class="btn" onclick="checkFile()">check</button>
+				</div>
+				<textarea id="text" placeholder="file content..."></textarea>
+				<div class="actions">
+					<button class="btn btn-primary" onclick="save(false)">save</button>
+					<button class="btn" onclick="save(true)">append</button>
+					<button class="btn" onclick="copyContent()">copy</button>
+				</div>
+				<div id="status" class="status-line">ready.</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel footer-panel" style="border-top: none; border-radius: 0 0 var(--radius) var(--radius)">
+				<div class="boot-log">
+					<div class="log-line">
+						<span class="log-prefix">[ txt ]</span><span class="log-status-ok">ok</span><span>text_editor ready</span>
+					</div>
+				</div>
+			</div>
+
+		<script>
+			(function () {
+				const c = document.getElementById("noise-canvas"),
+					x = c.getContext("2d");
+				let f = 0;
+				function r() {
+					c.width = innerWidth;
+					c.height = innerHeight;
+				}
+				function d() {
+					const w = c.width,
+						h = c.height,
+						img = x.createImageData(w, h),
+						dt = img.data;
+					for (let i = 0; i < dt.length; i += 4) {
+						const v = (Math.random() * 255) | 0;
+						dt[i] = 0;
+						dt[i + 1] = v >> 1;
+						dt[i + 2] = 0;
+						dt[i + 3] = v > 200 ? 80 : 20;
+					}
+					x.putImageData(img, 0, 0);
+					f++;
+					if (f % 2 === 0) requestAnimationFrame(d);
+					else setTimeout(() => requestAnimationFrame(d), 120);
+				}
+				r();
+				addEventListener("resize", r);
+				d();
+			})();
+
+			const pathEl = document.getElementById("path");
+			const textEl = document.getElementById("text");
+			const statusEl = document.getElementById("status");
+			function pick(obj, camel, pascal) {
+				return obj?.[camel] ?? obj?.[pascal];
+			}
+			function esc(value) {
+				return String(value ?? "").replace(/'/g, "''");
+			}
+			function toBase64Utf8(value) {
+				return btoa(unescape(encodeURIComponent(value ?? "")));
+			}
+			async function runPs(script, parseJson = false) {
+				const executableScript = parseJson
+					? `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; $__result = & { ${script} }; if ($null -eq $__result) { '{}' } else { $__result | ConvertTo-Json -Depth 24 -Compress }`
+					: script;
+				const result = await window.HTWind.invoke("powershell.exec", { script: executableScript });
+				const timedOut = !!(result?.timedOut ?? result?.TimedOut);
+				const exitCode = result?.exitCode ?? result?.ExitCode;
+				const stdout = String(result?.output ?? result?.Output ?? "");
+				const stderr = String(result?.error ?? result?.Error ?? "");
+				if (timedOut) throw new Error("PowerShell command timed out.");
+				if (typeof exitCode === "number" && exitCode !== 0)
+					throw new Error(stderr || stdout || `PowerShell failed with exit code ${exitCode}.`);
+				if (!parseJson) return result;
+				if (!stdout.trim()) return {};
+				return JSON.parse(stdout);
+			}
+			function setStatus(t) {
+				statusEl.textContent = t;
+			}
+
+			async function loadFile() {
+				const path = pathEl.value.trim();
+				if (!path) return;
+				try {
+					const result = await runPs(
+						`$path = [Environment]::ExpandEnvironmentVariables('${esc(path)}'); $max = 120000; $text = [IO.File]::ReadAllText($path); $truncated = $false; if ($text.Length -gt $max) { $text = $text.Substring(0, $max); $truncated = $true }; [pscustomobject]@{ Text = $text; IsTruncated = $truncated }`,
+						true,
+					);
+					textEl.value = pick(result, "text", "Text") || "";
+					const truncated = pick(result, "isTruncated", "IsTruncated");
+					setStatus(truncated ? "loaded (truncated)." : "loaded.");
+				} catch (error) {
+					setStatus(`error: ${error.message}`);
+				}
+			}
+
+			async function save(append) {
+				const path = pathEl.value.trim();
+				if (!path) {
+					setStatus("enter file path first.");
+					return;
+				}
+				try {
+					const text = textEl.value;
+					const appendFlag = append ? "$true" : "$false";
+					const textBase64 = toBase64Utf8(text);
+					await runPs(
+						`$path = [Environment]::ExpandEnvironmentVariables('${esc(path)}'); $bytes = [Convert]::FromBase64String('${textBase64}'); $text = [Text.Encoding]::UTF8.GetString($bytes); if (${appendFlag}) { [IO.File]::AppendAllText($path, $text) } else { [IO.File]::WriteAllText($path, $text) }`,
+					);
+					setStatus(append ? "appended." : "saved.");
+				} catch (error) {
+					setStatus(`error: ${error.message}`);
+				}
+			}
+
+			async function checkFile() {
+				const path = pathEl.value.trim();
+				if (!path) return;
+				try {
+					const result = await runPs(
+						`$path = [Environment]::ExpandEnvironmentVariables('${esc(path)}'); [pscustomobject]@{ Exists = (Test-Path -LiteralPath $path -PathType Leaf) }`,
+						true,
+					);
+					const exists = pick(result, "exists", "Exists");
+					setStatus(exists ? "file exists." : "file not found.");
+				} catch (error) {
+					setStatus(`error: ${error.message}`);
+				}
+			}
+
+			async function copyContent() {
+				try {
+					await runPs(`Set-Clipboard -Value '${esc(textEl.value)}'`);
+					setStatus("content copied.");
+				} catch (error) {
+					setStatus(`error: ${error.message}`);
+				}
+			}
+		</script>
+	</body>
+</html>

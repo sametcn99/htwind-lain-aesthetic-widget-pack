@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>lain // websearch</title>
+		<style>
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			:root {
+				--bg: #030508;
+				--panel: rgba(4, 10, 18, 0.92);
+				--border: rgba(0, 255, 140, 0.18);
+				--border-hot: rgba(0, 255, 140, 0.55);
+				--green: #00ff8c;
+				--green-dim: #00c86a;
+				--green-ghost: rgba(0, 255, 140, 0.08);
+				--text-primary: #c8ffe8;
+				--text-muted: rgba(160, 220, 190, 0.5);
+				--text-dim: rgba(100, 180, 140, 0.35);
+				--scanline: rgba(0, 0, 0, 0.18);
+				--glow-green: 0 0 8px rgba(0, 255, 140, 0.5), 0 0 20px rgba(0, 255, 140, 0.2);
+				--font-mono: "Courier New", "Lucida Console", monospace;
+				--radius: 2px;
+			}
+			html {
+				width: 100%;
+				height: 100%;
+			}
+			#noise-canvas {
+				position: fixed;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+				z-index: 0;
+				opacity: 0.045;
+				mix-blend-mode: screen;
+			}
+			.crt-overlay {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 1000;
+				background: repeating-linear-gradient(
+					0deg,
+					transparent,
+					transparent 2px,
+					var(--scanline) 2px,
+					var(--scanline) 4px
+				);
+				animation: scanroll 12s linear infinite;
+			}
+			@keyframes scanroll {
+				0% {
+					background-position: 0 0;
+				}
+				100% {
+					background-position: 0 100vh;
+				}
+			}
+			.crt-overlay::after {
+				content: "";
+				position: fixed;
+				inset: 0;
+				background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.72) 100%);
+				pointer-events: none;
+			}
+			body {
+				position: relative;
+				z-index: 10;
+				width: 100%;
+				height: 100%;
+				margin: 0;
+				overflow: hidden;
+				padding: 2px;
+				font-family: var(--font-mono);
+				color: var(--text-primary);
+				-webkit-font-smoothing: none;
+			}
+			body::before,
+			body::after {
+				content: "";
+				position: absolute;
+				width: 12px;
+				height: 12px;
+				border-color: var(--green);
+				border-style: solid;
+				z-index: 2;
+				opacity: 0.7;
+			}
+			body::before {
+				top: 0;
+				left: 0;
+				border-width: 1px 0 0 1px;
+			}
+			body::after {
+				bottom: 0;
+				right: 0;
+				border-width: 0 1px 1px 0;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 14px 16px;
+				position: relative;
+				overflow: hidden;
+				transition: border-color 0.3s;
+			}
+			.panel:hover {
+				border-color: var(--border-hot);
+			}
+			.panel::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(135deg, var(--green-ghost) 0%, transparent 60%);
+				pointer-events: none;
+				border-radius: inherit;
+			}
+			.header-bar {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 7px 12px 6px;
+				background: rgba(0, 255, 140, 0.04);
+				border-bottom: 1px solid var(--border);
+			}
+			.header-id {
+				font-size: 9px;
+				letter-spacing: 0.18em;
+				text-transform: uppercase;
+				color: var(--green-dim);
+				opacity: 0.8;
+			}
+			.header-status {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				font-size: 8px;
+				letter-spacing: 0.12em;
+				color: var(--text-muted);
+			}
+			.pulse-dot {
+				width: 5px;
+				height: 5px;
+				border-radius: 50%;
+				background: var(--green);
+				box-shadow: var(--glow-green);
+				animation: pulse 2.4s ease-in-out infinite;
+			}
+			@keyframes pulse {
+				0%,
+				100% {
+					opacity: 1;
+					transform: scale(1);
+				}
+				50% {
+					opacity: 0.3;
+					transform: scale(0.7);
+				}
+			}
+			.section-label {
+				font-size: 8px;
+				letter-spacing: 0.22em;
+				text-transform: uppercase;
+				color: var(--text-dim);
+				margin-bottom: 8px;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+			.section-label::after {
+				content: "";
+				flex: 1;
+				height: 1px;
+				background: var(--border);
+			}
+			.glitch-strip {
+				height: 2px;
+				width: 100%;
+				overflow: hidden;
+				position: relative;
+			}
+			.glitch-strip::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(90deg, transparent 0%, var(--green) 30%, var(--green-dim) 50%, transparent 100%);
+				opacity: 0.35;
+				animation: strip-slide 5s ease-in-out infinite;
+				transform: translateX(-100%);
+			}
+			@keyframes strip-slide {
+				0% {
+					transform: translateX(-100%);
+				}
+				60% {
+					transform: translateX(100%);
+				}
+				100% {
+					transform: translateX(100%);
+				}
+			}
+			.search-row {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 6px;
+				margin-bottom: 8px;
+			}
+			input {
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--text-primary);
+				font-family: var(--font-mono);
+				font-size: 10px;
+				padding: 8px;
+				border-radius: var(--radius);
+				outline: none;
+				min-width: 0;
+			}
+			input:focus {
+				border-color: var(--border-hot);
+			}
+			input::placeholder {
+				color: var(--text-dim);
+			}
+			select {
+				background: transparent;
+				border: 1px solid var(--border);
+				color: var(--text-primary);
+				font-family: var(--font-mono);
+				font-size: 9px;
+				padding: 7px 8px;
+				border-radius: var(--radius);
+				outline: none;
+				margin-bottom: 8px;
+				width: 100%;
+			}
+			select option {
+				background: #030508;
+				color: var(--text-primary);
+			}
+			.btn {
+				background: rgba(0, 255, 140, 0.12);
+				border: 1px solid var(--green-dim);
+				color: var(--green);
+				font-family: var(--font-mono);
+				font-size: 9px;
+				letter-spacing: 0.1em;
+				text-transform: uppercase;
+				padding: 8px 14px;
+				border-radius: var(--radius);
+				cursor: pointer;
+				transition: background 0.2s;
+			}
+			.btn:hover {
+				background: rgba(0, 255, 140, 0.2);
+			}
+			.status-line {
+				font-size: 9px;
+				color: var(--text-muted);
+				letter-spacing: 0.1em;
+				min-height: 1.1em;
+			}
+			.boot-log {
+				font-size: 8px;
+				color: var(--text-dim);
+				letter-spacing: 0.1em;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+			.log-line {
+				display: flex;
+				gap: 8px;
+				align-items: baseline;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+			.log-prefix {
+				color: var(--green-dim);
+				opacity: 0.5;
+				flex-shrink: 0;
+			}
+			.log-status-ok {
+				color: var(--green-dim);
+				opacity: 0.6;
+			}
+			.footer-panel {
+				padding: 10px 16px;
+			}
+/* dynamic-window-height-fix */
+html,
+body {
+width: 100% !important;
+height: 100vh !important;
+min-height: 100vh !important;
+}
+@supports (height: 100dvh) {
+html,
+body {
+height: 100dvh !important;
+min-height: 100dvh !important;
+}
+}
+/* dynamic-panel-stretch-fix */
+body {
+display: flex;
+flex-direction: column;
+}
+.header-bar,
+.glitch-strip,
+.panel.footer-panel {
+flex: 0 0 auto;
+}
+.panel:not(.header-bar):not(.footer-panel) {
+flex: 1 1 auto;
+min-height: 0;
+overflow: auto;
+}
+.panel.footer-panel {
+margin-top: 0 !important;
+}
+		</style>
+	</head>
+	<body role="region" aria-label="Lain Web Search">
+		<canvas id="noise-canvas" aria-hidden="true"></canvas>
+		<div class="crt-overlay" aria-hidden="true"></div>
+			<div
+				class="header-bar panel"
+				style="border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0"
+			>
+				<span class="header-id">wired // node_18 // search</span>
+				<div class="header-status">
+					<div class="pulse-dot" aria-hidden="true"></div>
+					<span>QUERY</span>
+				</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel" style="border-top: none; border-radius: 0; padding: 14px 16px">
+				<div class="section-label">net // web_search</div>
+				<div class="search-row">
+					<input id="query" placeholder="search anything..." />
+					<button id="go" class="btn">go</button>
+				</div>
+				<select id="engine">
+					<option value="bing">bing</option>
+					<option value="google">google</option>
+					<option value="duckduckgo">duckduckgo</option>
+				</select>
+				<div id="status" class="status-line">press enter to open in default browser.</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel footer-panel" style="border-top: none; border-radius: 0 0 var(--radius) var(--radius)">
+				<div class="boot-log">
+					<div class="log-line">
+						<span class="log-prefix">[ srch ]</span><span class="log-status-ok">ok</span
+						><span>search_engine ready</span>
+					</div>
+				</div>
+			</div>
+
+		<script>
+			(function () {
+				const c = document.getElementById("noise-canvas"),
+					x = c.getContext("2d");
+				let f = 0;
+				function r() {
+					c.width = innerWidth;
+					c.height = innerHeight;
+				}
+				function d() {
+					const w = c.width,
+						h = c.height,
+						img = x.createImageData(w, h),
+						dt = img.data;
+					for (let i = 0; i < dt.length; i += 4) {
+						const v = (Math.random() * 255) | 0;
+						dt[i] = 0;
+						dt[i + 1] = v >> 1;
+						dt[i + 2] = 0;
+						dt[i + 3] = v > 200 ? 80 : 20;
+					}
+					x.putImageData(img, 0, 0);
+					f++;
+					if (f % 2 === 0) requestAnimationFrame(d);
+					else setTimeout(() => requestAnimationFrame(d), 120);
+				}
+				r();
+				addEventListener("resize", r);
+				d();
+			})();
+
+			const queryEl = document.getElementById("query");
+			const engineEl = document.getElementById("engine");
+			const statusEl = document.getElementById("status");
+			function setStatus(text) {
+				statusEl.textContent = text;
+			}
+			function esc(value) {
+				return String(value ?? "").replace(/'/g, "''");
+			}
+
+			async function execPs(script) {
+				const result = await window.HTWind.invoke("powershell.exec", { script });
+				const timedOut = !!(result?.timedOut ?? result?.TimedOut);
+				const exitCode = result?.exitCode ?? result?.ExitCode;
+				const stdout = String(result?.output ?? result?.Output ?? "");
+				const stderr = String(result?.error ?? result?.Error ?? "");
+				if (timedOut) throw new Error("PowerShell command timed out.");
+				if (typeof exitCode === "number" && exitCode !== 0)
+					throw new Error(stderr || stdout || `PowerShell failed with exit code ${exitCode}.`);
+				return stdout;
+			}
+			async function execPsJson(script) {
+				const wrapped = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; $__result = & { ${script} }; if ($null -eq $__result) { '{}' } else { $__result | ConvertTo-Json -Depth 24 -Compress }`;
+				const output = await execPs(wrapped);
+				return output.trim() ? JSON.parse(output) : {};
+			}
+
+			async function searchNow() {
+				const query = queryEl.value.trim();
+				if (!query) {
+					setStatus("write something to search.");
+					return;
+				}
+				setStatus(`searching for: ${query}`);
+				try {
+					const encodedQuery = encodeURIComponent(query);
+					const url =
+						engineEl.value === "google"
+							? `https://www.google.com/search?q=${encodedQuery}`
+							: engineEl.value === "duckduckgo"
+								? `https://duckduckgo.com/?q=${encodedQuery}`
+								: `https://www.bing.com/search?q=${encodedQuery}`;
+					const result = await execPsJson(
+						`$url = '${esc(url)}'; Start-Process -FilePath $url; [pscustomobject]@{ Url = $url }`,
+					);
+					const openedUrl = result?.url ?? result?.Url;
+					setStatus(`opened: ${openedUrl || "browser"}`);
+				} catch (error) {
+					setStatus(`error: ${error.message}`);
+				}
+			}
+
+			document.getElementById("go").addEventListener("click", searchNow);
+			queryEl.addEventListener("keydown", (e) => {
+				if (e.key === "Enter") searchNow();
+			});
+		</script>
+	</body>
+</html>

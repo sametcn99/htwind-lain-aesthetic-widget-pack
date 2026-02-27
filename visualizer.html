@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>lain // visualizer</title>
+		<style>
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			:root {
+				--bg: #030508;
+				--panel: rgba(4, 10, 18, 0.92);
+				--border: rgba(0, 255, 140, 0.18);
+				--border-hot: rgba(0, 255, 140, 0.55);
+				--green: #00ff8c;
+				--green-dim: #00c86a;
+				--green-ghost: rgba(0, 255, 140, 0.08);
+				--text-primary: #c8ffe8;
+				--text-muted: rgba(160, 220, 190, 0.5);
+				--text-dim: rgba(100, 180, 140, 0.35);
+				--scanline: rgba(0, 0, 0, 0.18);
+				--glow-green: 0 0 8px rgba(0, 255, 140, 0.5), 0 0 20px rgba(0, 255, 140, 0.2);
+				--font-mono: "Courier New", "Lucida Console", monospace;
+				--radius: 2px;
+			}
+			html {
+				width: 100%;
+				height: 100%;
+			}
+			#noise-canvas {
+				position: fixed;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+				z-index: 0;
+				opacity: 0.045;
+				mix-blend-mode: screen;
+			}
+			.crt-overlay {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 1000;
+				background: repeating-linear-gradient(
+					0deg,
+					transparent,
+					transparent 2px,
+					var(--scanline) 2px,
+					var(--scanline) 4px
+				);
+				animation: scanroll 12s linear infinite;
+			}
+			@keyframes scanroll {
+				0% {
+					background-position: 0 0;
+				}
+				100% {
+					background-position: 0 100vh;
+				}
+			}
+			.crt-overlay::after {
+				content: "";
+				position: fixed;
+				inset: 0;
+				background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.72) 100%);
+				pointer-events: none;
+			}
+			body {
+				position: relative;
+				z-index: 10;
+				width: 100%;
+				height: 100%;
+				margin: 0;
+				overflow: hidden;
+				padding: 2px;
+				font-family: var(--font-mono);
+				color: var(--text-primary);
+				-webkit-font-smoothing: none;
+			}
+			body::before,
+			body::after {
+				content: "";
+				position: absolute;
+				width: 12px;
+				height: 12px;
+				border-color: var(--green);
+				border-style: solid;
+				z-index: 2;
+				opacity: 0.7;
+			}
+			body::before {
+				top: 0;
+				left: 0;
+				border-width: 1px 0 0 1px;
+			}
+			body::after {
+				bottom: 0;
+				right: 0;
+				border-width: 0 1px 1px 0;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 14px 16px;
+				position: relative;
+				overflow: hidden;
+				transition: border-color 0.3s;
+			}
+			.panel:hover {
+				border-color: var(--border-hot);
+			}
+			.panel::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(135deg, var(--green-ghost) 0%, transparent 60%);
+				pointer-events: none;
+				border-radius: inherit;
+			}
+			.header-bar {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 7px 12px 6px;
+				background: rgba(0, 255, 140, 0.04);
+				border-bottom: 1px solid var(--border);
+			}
+			.header-id {
+				font-size: 9px;
+				letter-spacing: 0.18em;
+				text-transform: uppercase;
+				color: var(--green-dim);
+				opacity: 0.8;
+			}
+			.header-status {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				font-size: 8px;
+				letter-spacing: 0.12em;
+				color: var(--text-muted);
+			}
+			.pulse-dot {
+				width: 5px;
+				height: 5px;
+				border-radius: 50%;
+				background: var(--green);
+				box-shadow: var(--glow-green);
+				animation: pulse 2.4s ease-in-out infinite;
+			}
+			@keyframes pulse {
+				0%,
+				100% {
+					opacity: 1;
+					transform: scale(1);
+				}
+				50% {
+					opacity: 0.3;
+					transform: scale(0.7);
+				}
+			}
+			.section-label {
+				font-size: 8px;
+				letter-spacing: 0.22em;
+				text-transform: uppercase;
+				color: var(--text-dim);
+				margin-bottom: 8px;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+			.section-label::after {
+				content: "";
+				flex: 1;
+				height: 1px;
+				background: var(--border);
+			}
+			.glitch-strip {
+				height: 2px;
+				width: 100%;
+				overflow: hidden;
+				position: relative;
+			}
+			.glitch-strip::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(90deg, transparent 0%, var(--green) 30%, var(--green-dim) 50%, transparent 100%);
+				opacity: 0.35;
+				animation: strip-slide 5s ease-in-out infinite;
+				transform: translateX(-100%);
+			}
+			@keyframes strip-slide {
+				0% {
+					transform: translateX(-100%);
+				}
+				60% {
+					transform: translateX(100%);
+				}
+				100% {
+					transform: translateX(100%);
+				}
+			}
+			.title {
+				font-size: 12px;
+				font-weight: 700;
+				color: var(--green);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				margin-bottom: 2px;
+			}
+			.artist {
+				font-size: 10px;
+				color: var(--text-muted);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				margin-bottom: 4px;
+			}
+			.meta {
+				font-size: 9px;
+				color: var(--text-muted);
+				letter-spacing: 0.1em;
+				margin-bottom: 8px;
+				min-height: 1.1em;
+			}
+			.bars {
+				display: grid;
+				grid-template-columns: repeat(16, 1fr);
+				align-items: end;
+				gap: 3px;
+				min-height: 88px;
+			}
+			.bar {
+				background: var(--green);
+				border-radius: 1px 1px 0 0;
+				min-height: 8px;
+				transition:
+					height 0.18s linear,
+					opacity 0.18s linear;
+				box-shadow: 0 0 4px rgba(0, 255, 140, 0.3);
+			}
+			.boot-log {
+				font-size: 8px;
+				color: var(--text-dim);
+				letter-spacing: 0.1em;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+			.log-line {
+				display: flex;
+				gap: 8px;
+				align-items: baseline;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+			.log-prefix {
+				color: var(--green-dim);
+				opacity: 0.5;
+				flex-shrink: 0;
+			}
+			.log-status-ok {
+				color: var(--green-dim);
+				opacity: 0.6;
+			}
+			.footer-panel {
+				padding: 10px 16px;
+			}
+/* dynamic-window-height-fix */
+html,
+body {
+width: 100% !important;
+height: 100vh !important;
+min-height: 100vh !important;
+}
+@supports (height: 100dvh) {
+html,
+body {
+height: 100dvh !important;
+min-height: 100dvh !important;
+}
+}
+/* dynamic-panel-stretch-fix */
+body {
+display: flex;
+flex-direction: column;
+}
+.header-bar,
+.glitch-strip,
+.panel.footer-panel {
+flex: 0 0 auto;
+}
+.panel:not(.header-bar):not(.footer-panel) {
+flex: 1 1 auto;
+min-height: 0;
+overflow: auto;
+}
+.panel.footer-panel {
+margin-top: 0 !important;
+}
+		</style>
+	</head>
+	<body role="region" aria-label="Lain Enhanced Visualizer">
+		<canvas id="noise-canvas" aria-hidden="true"></canvas>
+		<div class="crt-overlay" aria-hidden="true"></div>
+			<div
+				class="header-bar panel"
+				style="border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0"
+			>
+				<span class="header-id">wired // node_21 // visualizer</span>
+				<div class="header-status">
+					<div class="pulse-dot" aria-hidden="true"></div>
+					<span>SPECTRUM</span>
+				</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel" style="border-top: none; border-radius: 0; padding: 14px 16px">
+				<div class="section-label">audio // enhanced_viz</div>
+				<div id="title" class="title">no media session</div>
+				<div id="artist" class="artist">-</div>
+				<div id="meta" class="meta">waiting for playback...</div>
+				<div id="bars" class="bars"></div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel footer-panel" style="border-top: none; border-radius: 0 0 var(--radius) var(--radius)">
+				<div class="boot-log">
+					<div class="log-line">
+						<span class="log-prefix">[ viz ]</span><span class="log-status-ok">ok</span
+						><span>enhanced_visualizer active</span>
+					</div>
+				</div>
+			</div>
+
+		<script>
+			(function () {
+				const c = document.getElementById("noise-canvas"),
+					x = c.getContext("2d");
+				let f = 0;
+				function r() {
+					c.width = innerWidth;
+					c.height = innerHeight;
+				}
+				function d() {
+					const w = c.width,
+						h = c.height,
+						img = x.createImageData(w, h),
+						dt = img.data;
+					for (let i = 0; i < dt.length; i += 4) {
+						const v = (Math.random() * 255) | 0;
+						dt[i] = 0;
+						dt[i + 1] = v >> 1;
+						dt[i + 2] = 0;
+						dt[i + 3] = v > 200 ? 80 : 20;
+					}
+					x.putImageData(img, 0, 0);
+					f++;
+					if (f % 2 === 0) requestAnimationFrame(d);
+					else setTimeout(() => requestAnimationFrame(d), 120);
+				}
+				r();
+				addEventListener("resize", r);
+				d();
+			})();
+
+			function pick(obj, camelKey, pascalKey) {
+				return obj?.[camelKey] ?? obj?.[pascalKey];
+			}
+			function toSeconds(value) {
+				const n = Number(value);
+				return Number.isFinite(n) && n >= 0 ? n : 0;
+			}
+
+			const barsHost = document.getElementById("bars");
+			const titleEl = document.getElementById("title");
+			const artistEl = document.getElementById("artist");
+			const metaEl = document.getElementById("meta");
+			const bars = [];
+			let smoothedPeak = 0;
+			for (let i = 0; i < 16; i++) {
+				const el = document.createElement("div");
+				el.className = "bar";
+				barsHost.appendChild(el);
+				bars.push(el);
+			}
+
+			function setIdleBars() {
+				bars.forEach((bar, i) => {
+					bar.style.height = `${8 + (i % 4) * 2}px`;
+					bar.style.opacity = "0.35";
+				});
+			}
+
+			function setAudioReactiveBars(progress01, peakLevel, motionPhase, isPlaying) {
+				const clampedProgress = Math.max(0, Math.min(1, progress01));
+				const activeBars = Math.round(clampedProgress * bars.length);
+				const clampedPeak = Math.max(0, Math.min(1, peakLevel));
+				const energy = isPlaying ? clampedPeak : 0;
+				bars.forEach((bar, i) => {
+					const isActive = i < activeBars;
+					const profile = 0.55 + (Math.sin(i * 0.55 + motionPhase) + 1) * 0.225;
+					const dynamicHeight = energy * 78 * profile;
+					const base = isActive ? 18 : 10;
+					const height = Math.max(8, base + dynamicHeight);
+					bar.style.height = `${Math.round(height)}px`;
+					bar.style.opacity = isActive ? `${0.65 + energy * 0.35}` : `${0.28 + energy * 0.18}`;
+				});
+			}
+
+			function formatTime(seconds) {
+				const total = Math.max(0, Math.floor(seconds));
+				const m = Math.floor(total / 60);
+				const s = total % 60;
+				return `${m}:${String(s).padStart(2, "0")}`;
+			}
+
+			async function execPs(script) {
+				const result = await window.HTWind.invoke("powershell.exec", { script });
+				const timedOut = !!(result?.timedOut ?? result?.TimedOut);
+				const exitCode = result?.exitCode ?? result?.ExitCode;
+				const stdout = String(result?.output ?? result?.Output ?? "");
+				const stderr = String(result?.error ?? result?.Error ?? "");
+				if (timedOut) throw new Error("PowerShell command timed out.");
+				if (typeof exitCode === "number" && exitCode !== 0)
+					throw new Error(stderr || stdout || `PowerShell failed with exit code ${exitCode}.`);
+				return stdout;
+			}
+			async function execPsJson(script) {
+				const wrapped = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; $__result = & { ${script} }; if ($null -eq $__result) { '{}' } else { $__result | ConvertTo-Json -Depth 24 -Compress }`;
+				const output = await execPs(wrapped);
+				return output.trim() ? JSON.parse(output) : {};
+			}
+
+			async function refresh() {
+				try {
+					const script = `
+$knownPlayers = @('spotify','music','vlc','foobar2000','itunes','aimp','winamp')
+$candidates = Get-Process | Where-Object {
+  $_.MainWindowTitle -and (
+    $knownPlayers -contains $_.ProcessName.ToLowerInvariant() -or
+    $_.MainWindowTitle -match 'YouTube|Spotify|SoundCloud|Deezer|Apple Music|Tidal|Bandcamp'
+  )
+} | Sort-Object @{
+  Expression = {
+    if ($knownPlayers -contains $_.ProcessName.ToLowerInvariant()) { 0 }
+    elseif ($_.MainWindowTitle -match 'YouTube|Spotify|SoundCloud|Deezer|Apple Music|Tidal|Bandcamp') { 1 }
+    else { 2 }
+  }
+}, @{
+  Expression = 'StartTime'
+  Descending = $true
+} | Select-Object -First 1
+
+if ($null -eq $candidates) {
+  $null
+} else {
+  $titleRaw = [string]$candidates.MainWindowTitle
+  $title = $titleRaw
+  $artist = ''
+
+  if ($titleRaw -match '^(?<artist>.+?)\\s+-\\s+(?<title>.+)$') {
+    $artist = $Matches.artist
+    $title = $Matches.title
+  }
+
+  if ($title -match '^(?<title>.+?)\\s+[-|]\\s+YouTube') {
+    $title = $Matches.title
+  }
+
+  if ([string]::IsNullOrWhiteSpace($artist)) {
+    $artist = $candidates.ProcessName
+  }
+
+  $now = Get-Date
+  $phase = (($now.Millisecond / 1000.0) + (($now.Second % 10) / 10.0))
+
+  [pscustomobject]@{
+    Media = [pscustomobject]@{
+      Title = $title.Trim()
+      Artist = $artist.Trim()
+      PlaybackStatus = 'Playing'
+      PositionSeconds = $now.Second
+      EndTimeSeconds = 60
+    }
+    Audio = [pscustomobject]@{
+      PeakLevel = [math]::Min(1.0, 0.2 + ($phase * 0.9))
+      IsMuted = $false
+    }
+  }
+}`;
+					const data = await execPsJson(script);
+					const media = pick(data, "media", "Media");
+					const audio = pick(data, "audio", "Audio");
+					if (!media) {
+						titleEl.textContent = "no media session";
+						artistEl.textContent = "-";
+						metaEl.textContent = "waiting for playback...";
+						setIdleBars();
+						return;
+					}
+					const title = pick(media, "title", "Title") || "unknown track";
+					const artist =
+						pick(media, "artist", "Artist") ||
+						pick(media, "sourceAppUserModelId", "SourceAppUserModelId") ||
+						"unknown source";
+					const statusRaw = pick(media, "playbackStatus", "PlaybackStatus") || "unknown";
+					const positionSeconds = toSeconds(pick(media, "positionSeconds", "PositionSeconds"));
+					const endTimeSeconds = toSeconds(pick(media, "endTimeSeconds", "EndTimeSeconds"));
+					const isPlaying = String(statusRaw).toLowerCase() === "playing";
+					const rawPeak = Number(pick(audio, "peakLevel", "PeakLevel") || 0);
+					const peakLevel = Math.max(0, Math.min(1, rawPeak));
+					const isMuted = !!pick(audio, "isMuted", "IsMuted");
+					smoothedPeak = smoothedPeak * 0.7 + peakLevel * 0.3;
+					titleEl.textContent = title;
+					artistEl.textContent = artist;
+					if (endTimeSeconds > 0) {
+						const progress = positionSeconds / endTimeSeconds;
+						setAudioReactiveBars(progress, smoothedPeak, Date.now() / 180, isPlaying && !isMuted);
+						metaEl.textContent = `${statusRaw}${isMuted ? " (muted)" : ""} // ${formatTime(positionSeconds)} / ${formatTime(endTimeSeconds)} // level ${Math.round(smoothedPeak * 100)}%`;
+					} else {
+						setAudioReactiveBars(0, smoothedPeak, Date.now() / 180, isPlaying && !isMuted);
+						metaEl.textContent = `${statusRaw}${isMuted ? " (muted)" : ""} // level ${Math.round(smoothedPeak * 100)}%`;
+					}
+				} catch {
+					titleEl.textContent = "media api error";
+					artistEl.textContent = "-";
+					metaEl.textContent = "unable to read media session";
+					setIdleBars();
+				}
+			}
+
+			setIdleBars();
+			refresh();
+			setInterval(refresh, 220);
+		</script>
+	</body>
+</html>

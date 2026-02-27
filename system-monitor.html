@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>lain // system_monitor</title>
+		<style>
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			:root {
+				--bg: #030508;
+				--panel: rgba(4, 10, 18, 0.92);
+				--border: rgba(0, 255, 140, 0.18);
+				--border-hot: rgba(0, 255, 140, 0.55);
+				--green: #00ff8c;
+				--green-dim: #00c86a;
+				--green-ghost: rgba(0, 255, 140, 0.08);
+				--red: #ff2d55;
+				--amber: #ffb800;
+				--text-primary: #c8ffe8;
+				--text-muted: rgba(160, 220, 190, 0.5);
+				--text-dim: rgba(100, 180, 140, 0.35);
+				--scanline: rgba(0, 0, 0, 0.18);
+				--glow-green: 0 0 8px rgba(0, 255, 140, 0.5), 0 0 20px rgba(0, 255, 140, 0.2);
+				--font-mono: "Courier New", "Lucida Console", monospace;
+				--radius: 2px;
+			}
+			html {
+				width: 100%;
+				height: 100%;
+			}
+			#noise-canvas {
+				position: fixed;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+				z-index: 0;
+				opacity: 0.045;
+				mix-blend-mode: screen;
+			}
+			.crt-overlay {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 1000;
+				background: repeating-linear-gradient(
+					0deg,
+					transparent,
+					transparent 2px,
+					var(--scanline) 2px,
+					var(--scanline) 4px
+				);
+				animation: scanroll 12s linear infinite;
+			}
+			@keyframes scanroll {
+				0% {
+					background-position: 0 0;
+				}
+				100% {
+					background-position: 0 100vh;
+				}
+			}
+			.crt-overlay::after {
+				content: "";
+				position: fixed;
+				inset: 0;
+				background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.72) 100%);
+				pointer-events: none;
+			}
+			body {
+				position: relative;
+				z-index: 10;
+				width: 100%;
+				height: 100%;
+				margin: 0;
+				overflow: hidden;
+				padding: 2px;
+				font-family: var(--font-mono);
+				color: var(--text-primary);
+				-webkit-font-smoothing: none;
+			}
+			body::before,
+			body::after {
+				content: "";
+				position: absolute;
+				width: 12px;
+				height: 12px;
+				border-color: var(--green);
+				border-style: solid;
+				z-index: 2;
+				opacity: 0.7;
+			}
+			body::before {
+				top: 0;
+				left: 0;
+				border-width: 1px 0 0 1px;
+			}
+			body::after {
+				bottom: 0;
+				right: 0;
+				border-width: 0 1px 1px 0;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 14px 16px;
+				position: relative;
+				overflow: hidden;
+				transition: border-color 0.3s;
+			}
+			.panel:hover {
+				border-color: var(--border-hot);
+			}
+			.panel::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(135deg, var(--green-ghost) 0%, transparent 60%);
+				pointer-events: none;
+				border-radius: inherit;
+			}
+			.header-bar {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 7px 12px 6px;
+				background: rgba(0, 255, 140, 0.04);
+				border-bottom: 1px solid var(--border);
+			}
+			.header-id {
+				font-size: 9px;
+				letter-spacing: 0.18em;
+				text-transform: uppercase;
+				color: var(--green-dim);
+				opacity: 0.8;
+			}
+			.header-status {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				font-size: 8px;
+				letter-spacing: 0.12em;
+				color: var(--text-muted);
+			}
+			.pulse-dot {
+				width: 5px;
+				height: 5px;
+				border-radius: 50%;
+				background: var(--green);
+				box-shadow: var(--glow-green);
+				animation: pulse 2.4s ease-in-out infinite;
+			}
+			@keyframes pulse {
+				0%,
+				100% {
+					opacity: 1;
+					transform: scale(1);
+				}
+				50% {
+					opacity: 0.3;
+					transform: scale(0.7);
+				}
+			}
+			.section-label {
+				font-size: 8px;
+				letter-spacing: 0.22em;
+				text-transform: uppercase;
+				color: var(--text-dim);
+				margin-bottom: 8px;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+			.section-label::after {
+				content: "";
+				flex: 1;
+				height: 1px;
+				background: var(--border);
+			}
+			.glitch-strip {
+				height: 2px;
+				width: 100%;
+				overflow: hidden;
+				position: relative;
+			}
+			.glitch-strip::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background: linear-gradient(90deg, transparent 0%, var(--green) 30%, var(--green-dim) 50%, transparent 100%);
+				opacity: 0.35;
+				animation: strip-slide 5s ease-in-out infinite;
+				transform: translateX(-100%);
+			}
+			@keyframes strip-slide {
+				0% {
+					transform: translateX(-100%);
+				}
+				60% {
+					transform: translateX(100%);
+				}
+				100% {
+					transform: translateX(100%);
+				}
+			}
+
+			.stats-grid {
+				display: grid;
+				grid-template-columns: repeat(2, 1fr);
+				gap: 6px;
+				margin-bottom: 10px;
+			}
+			.stat-cell {
+				background: rgba(0, 255, 140, 0.03);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 8px;
+				display: flex;
+				flex-direction: column;
+				gap: 3px;
+				transition:
+					border-color 0.2s,
+					background 0.2s;
+			}
+			.stat-cell:hover {
+				border-color: var(--border-hot);
+				background: rgba(0, 255, 140, 0.06);
+			}
+			.stat-key {
+				font-size: 7px;
+				letter-spacing: 0.2em;
+				color: var(--text-dim);
+				text-transform: uppercase;
+			}
+			.stat-val {
+				font-size: 13px;
+				color: var(--green-dim);
+				letter-spacing: 0.05em;
+				font-weight: 700;
+			}
+			.bar {
+				height: 6px;
+				border-radius: 1px;
+				background: rgba(0, 255, 140, 0.08);
+				overflow: hidden;
+				margin-top: 4px;
+			}
+			.fill {
+				height: 100%;
+				background: var(--green);
+				opacity: 0.7;
+				transition: width 0.4s;
+			}
+			.machine-name {
+				font-size: 14px;
+				font-weight: 700;
+				color: var(--green);
+				text-shadow: var(--glow-green);
+				margin-bottom: 2px;
+			}
+			.os-info {
+				font-size: 9px;
+				color: var(--text-muted);
+				letter-spacing: 0.1em;
+				margin-bottom: 10px;
+			}
+			.disk-item {
+				background: rgba(0, 255, 140, 0.03);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 8px;
+				margin-top: 6px;
+				transition: border-color 0.2s;
+			}
+			.disk-item:hover {
+				border-color: var(--border-hot);
+			}
+			.disk-head {
+				display: flex;
+				justify-content: space-between;
+				font-size: 10px;
+				font-weight: 700;
+				color: var(--text-primary);
+				margin-bottom: 3px;
+			}
+			.disk-detail {
+				font-size: 8px;
+				color: var(--text-muted);
+				letter-spacing: 0.08em;
+			}
+			.error-box {
+				display: none;
+				border: 1px solid var(--red);
+				background: rgba(255, 45, 85, 0.06);
+				border-radius: var(--radius);
+				padding: 8px;
+				font-size: 9px;
+				color: var(--red);
+				letter-spacing: 0.1em;
+				word-break: break-word;
+				white-space: pre-wrap;
+				margin-top: 8px;
+			}
+			.boot-log {
+				font-size: 8px;
+				color: var(--text-dim);
+				letter-spacing: 0.1em;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+			.log-line {
+				display: flex;
+				gap: 8px;
+				align-items: baseline;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+			.log-prefix {
+				color: var(--green-dim);
+				opacity: 0.5;
+				flex-shrink: 0;
+			}
+			.log-status-ok {
+				color: var(--green-dim);
+				opacity: 0.6;
+			}
+			.log-status-warn {
+				color: var(--amber);
+				opacity: 0.7;
+			}
+			.footer-panel {
+				padding: 10px 16px;
+			}
+			@media (max-width: 460px) {
+				.stats-grid {
+					grid-template-columns: 1fr;
+				}
+			}
+/* dynamic-window-height-fix */
+html,
+body {
+width: 100% !important;
+height: 100vh !important;
+min-height: 100vh !important;
+}
+@supports (height: 100dvh) {
+html,
+body {
+height: 100dvh !important;
+min-height: 100dvh !important;
+}
+}
+/* dynamic-panel-stretch-fix */
+body {
+display: flex;
+flex-direction: column;
+}
+.header-bar,
+.glitch-strip,
+.panel.footer-panel {
+flex: 0 0 auto;
+}
+.panel:not(.header-bar):not(.footer-panel) {
+flex: 1 1 auto;
+min-height: 0;
+overflow: auto;
+}
+.panel.footer-panel {
+margin-top: 0 !important;
+}
+		</style>
+	</head>
+	<body role="region" aria-label="Lain System Monitor">
+		<canvas id="noise-canvas" aria-hidden="true"></canvas>
+		<div class="crt-overlay" aria-hidden="true"></div>
+			<div
+				class="header-bar panel"
+				style="border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0"
+			>
+				<span class="header-id">wired // node_03 // sysmon</span>
+				<div class="header-status">
+					<div class="pulse-dot" aria-hidden="true"></div>
+					<span>MONITORING</span>
+				</div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel" style="border-top: none; border-radius: 0; padding: 14px 16px">
+				<div class="section-label">system // hardware_telemetry</div>
+				<div class="machine-name" id="machine"></div>
+				<div class="os-info" id="osVersion"></div>
+				<div class="stats-grid">
+					<div class="stat-cell"><span class="stat-key">uptime</span><span class="stat-val" id="uptime">-</span></div>
+					<div class="stat-cell">
+						<span class="stat-key">cpu_load</span><span class="stat-val" id="cpuLoad">-</span>
+						<div class="bar"><div id="cpuFill" class="fill" style="width: 0%"></div></div>
+					</div>
+					<div class="stat-cell">
+						<span class="stat-key">memory</span><span class="stat-val" id="memoryText">-</span>
+						<div class="bar"><div id="memoryFill" class="fill" style="width: 0%"></div></div>
+					</div>
+					<div class="stat-cell">
+						<span class="stat-key">processes</span><span class="stat-val" id="procCount">-</span>
+						<div style="font-size: 8px; color: var(--text-dim); margin-top: 3px" id="network">RX - | TX -</div>
+					</div>
+				</div>
+				<div class="section-label">storage // disk_usage</div>
+				<div id="disks"></div>
+				<div id="error" class="error-box"></div>
+			</div>
+			<div class="glitch-strip" aria-hidden="true"></div>
+			<div class="panel footer-panel" style="border-top: none; border-radius: 0 0 var(--radius) var(--radius)">
+				<div class="boot-log">
+					<div class="log-line">
+						<span class="log-prefix">[ sys ]</span><span class="log-status-ok">ok</span
+						><span>kernel initialised // lain v0.98.3</span>
+					</div>
+					<div class="log-line">
+						<span class="log-prefix">[ mon ]</span><span class="log-status-ok">ok</span
+						><span>telemetry_stream active // 3s interval</span>
+					</div>
+				</div>
+			</div>
+
+		<script>
+			(function () {
+				const c = document.getElementById("noise-canvas"),
+					x = c.getContext("2d");
+				let f = 0;
+				function r() {
+					c.width = innerWidth;
+					c.height = innerHeight;
+				}
+				function d() {
+					const w = c.width,
+						h = c.height,
+						img = x.createImageData(w, h),
+						dt = img.data;
+					for (let i = 0; i < dt.length; i += 4) {
+						const v = (Math.random() * 255) | 0;
+						dt[i] = 0;
+						dt[i + 1] = v >> 1;
+						dt[i + 2] = 0;
+						dt[i + 3] = v > 200 ? 80 : 20;
+					}
+					x.putImageData(img, 0, 0);
+					f++;
+					if (f % 2 === 0) requestAnimationFrame(d);
+					else setTimeout(() => requestAnimationFrame(d), 120);
+				}
+				r();
+				addEventListener("resize", r);
+				d();
+			})();
+
+			function pick(obj, camelKey, pascalKey) {
+				return obj?.[camelKey] ?? obj?.[pascalKey];
+			}
+			async function runPs(script, parseJson = false, timeoutMs = 10000) {
+				const executableScript = parseJson
+					? `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; $__result = & { ${script} }; if ($null -eq $__result) { '{}' } else { $__result | ConvertTo-Json -Depth 24 -Compress }`
+					: script;
+				const result = await window.HTWind.invoke("powershell.exec", { script: executableScript, timeoutMs });
+				const timedOut = !!(result?.timedOut ?? result?.TimedOut);
+				const exitCode = result?.exitCode ?? result?.ExitCode;
+				const stdout = String(result?.output ?? result?.Output ?? "");
+				const stderr = String(result?.error ?? result?.Error ?? "");
+				if (timedOut) throw new Error("PowerShell command timed out.");
+				if (typeof exitCode === "number" && exitCode !== 0)
+					throw new Error(stderr || stdout || `PowerShell failed with exit code ${exitCode}.`);
+				if (!parseJson) return result;
+				if (!stdout.trim()) return {};
+				return JSON.parse(stdout);
+			}
+			function fmtBytes(v) {
+				if (v == null || Number.isNaN(v)) return "0 B";
+				if (v < 1024) return `${v} B`;
+				if (v < 1024 ** 2) return `${(v / 1024).toFixed(1)} KB`;
+				if (v < 1024 ** 3) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+				return `${(v / 1024 ** 3).toFixed(1)} GB`;
+			}
+			function formatUptime(s) {
+				const sec = Math.max(0, Number(s) || 0);
+				const d = Math.floor(sec / 86400);
+				const h = Math.floor((sec % 86400) / 3600);
+				const m = Math.floor((sec % 3600) / 60);
+				if (d > 0) return `${d}d ${h}h ${m}m`;
+				if (h > 0) return `${h}h ${m}m`;
+				return `${m}m`;
+			}
+			function clampPercent(v) {
+				const n = Number(v);
+				if (Number.isNaN(n)) return 0;
+				return Math.max(0, Math.min(100, n));
+			}
+			let previousNetworkSample = null;
+			function toArray(v) {
+				if (Array.isArray(v)) return v;
+				if (v == null) return [];
+				if (typeof v === "object") return [v];
+				return [];
+			}
+			function updateNetworkText(rx, tx) {
+				const now = Date.now();
+				let rxT = "-",
+					txT = "-";
+				if (previousNetworkSample) {
+					const e = Math.max(0.001, (now - previousNetworkSample.ts) / 1000);
+					rxT = `${fmtBytes(Math.round(Math.max(0, rx - previousNetworkSample.rx) / e))}/s`;
+					txT = `${fmtBytes(Math.round(Math.max(0, tx - previousNetworkSample.tx) / e))}/s`;
+				}
+				previousNetworkSample = { ts: now, rx, tx };
+				document.getElementById("network").textContent = `RX ${rxT} | TX ${txT}`;
+			}
+			function setError(msg) {
+				const el = document.getElementById("error");
+				if (!msg) {
+					el.style.display = "none";
+					el.textContent = "";
+					return;
+				}
+				el.style.display = "block";
+				el.textContent = msg;
+			}
+
+			async function refresh() {
+				const payload = await runPs(
+					`
+$os=Get-CimInstance Win32_OperatingSystem;$uptime=(Get-Date)-$os.LastBootUpTime
+$cpuAvg=(Get-CimInstance Win32_Processor|Measure-Object -Property LoadPercentage -Average).Average;if($null -eq $cpuAvg){$cpuAvg=0}
+$totalMem=[int64]$os.TotalVisibleMemorySize*1KB;$freeMem=[int64]$os.FreePhysicalMemory*1KB;$usedMem=[int64]($totalMem-$freeMem);$memPercent=if($totalMem -gt 0){[math]::Round(($usedMem/$totalMem)*100,1)}else{0}
+$ifs=[System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()|Where-Object{$_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' -and $_.NetworkInterfaceType -ne 'Tunnel'};$rx=0L;$tx=0L;foreach($n in $ifs){try{$stats=$n.GetIPv4Statistics();$rx+=[int64]$stats.BytesReceived;$tx+=[int64]$stats.BytesSent}catch{}}
+$disks=Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"|ForEach-Object{try{$total=[int64]$_.Size;$free=[int64]$_.FreeSpace;$used=[int64]($total-$free);$pct=if($total -gt 0){[math]::Round(($used/$total)*100,1)}else{0};[pscustomobject]@{Name="$($_.DeviceID)\\";Label=$_.VolumeName;UsedPercent=$pct;UsedBytes=$used;TotalBytes=$total}}catch{}}
+[pscustomobject]@{MachineName=$env:COMPUTERNAME;OsVersion=[string]$os.Caption;OsBuild=[string]$os.Version;UptimeSeconds=[int64]$uptime.TotalSeconds;CpuLoadPercent=[double]$cpuAvg;ProcessCount=[int](Get-Process).Count;MemoryUsedBytes=$usedMem;MemoryTotalBytes=$totalMem;MemoryUsedPercent=$memPercent;TotalBytesReceived=$rx;TotalBytesSent=$tx;Disks=$disks}`,
+					true,
+					12000,
+				);
+
+				document.getElementById("machine").textContent = pick(payload, "machineName", "MachineName") || "Unknown";
+				document.getElementById("osVersion").textContent =
+					`${pick(payload, "osVersion", "OsVersion") || "Unknown OS"} (${pick(payload, "osBuild", "OsBuild") || "-"})`;
+				document.getElementById("uptime").textContent = formatUptime(
+					pick(payload, "uptimeSeconds", "UptimeSeconds") || 0,
+				);
+				const cpu = clampPercent(pick(payload, "cpuLoadPercent", "CpuLoadPercent") || 0);
+				document.getElementById("cpuLoad").textContent = `${cpu.toFixed(1)}%`;
+				document.getElementById("cpuFill").style.width = `${cpu}%`;
+				const memUsed = Number(pick(payload, "memoryUsedBytes", "MemoryUsedBytes") || 0);
+				const memTotal = Number(pick(payload, "memoryTotalBytes", "MemoryTotalBytes") || 0);
+				const memPct = clampPercent(pick(payload, "memoryUsedPercent", "MemoryUsedPercent") || 0);
+				document.getElementById("memoryText").textContent = `${fmtBytes(memUsed)} / ${fmtBytes(memTotal)}`;
+				document.getElementById("memoryFill").style.width = `${memPct}%`;
+				document.getElementById("procCount").textContent =
+					`${Number(pick(payload, "processCount", "ProcessCount") || 0)}`;
+				updateNetworkText(
+					Number(pick(payload, "totalBytesReceived", "TotalBytesReceived") || 0),
+					Number(pick(payload, "totalBytesSent", "TotalBytesSent") || 0),
+				);
+
+				const disks = toArray(pick(payload, "disks", "Disks"));
+				const dH = document.getElementById("disks");
+				dH.innerHTML = "";
+				disks.forEach((d) => {
+					const name = pick(d, "name", "Name") || "-";
+					const label = pick(d, "label", "Label") || "";
+					const pct = clampPercent(pick(d, "usedPercent", "UsedPercent") || 0);
+					const used = Number(pick(d, "usedBytes", "UsedBytes") || 0);
+					const total = Number(pick(d, "totalBytes", "TotalBytes") || 0);
+					const w = document.createElement("div");
+					w.className = "disk-item";
+					w.innerHTML = `<div class="disk-head"><span>${name} ${label}</span><span>${pct.toFixed(1)}%</span></div><div class="bar"><div class="fill" style="width:${pct}%"></div></div><div class="disk-detail">used ${fmtBytes(used)} / ${fmtBytes(total)}</div>`;
+					dH.appendChild(w);
+				});
+				setError("");
+			}
+			async function refreshSafely() {
+				try {
+					await refresh();
+				} catch (e) {
+					setError(`system monitor update failed.\n${e instanceof Error ? e.message : String(e)}`);
+				}
+			}
+			refreshSafely();
+			setInterval(refreshSafely, 3000);
+		</script>
+	</body>
+</html>
